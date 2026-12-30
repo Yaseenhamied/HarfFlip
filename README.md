@@ -6,6 +6,8 @@
 
 HarfFlip is a tiny Windows tool that turns text typed with the wrong keyboard language into what you meant, Arabic ⇄ English. *Harf* (حرف) is Arabic for *letter*.
 
+[![Demo: a sentence typed in the wrong keyboard language turns into the right one when Win + Space is pressed, first into Arabic, then into English.](assets/demo.gif)](assets/demo.mp4)
+
 | You typed | You meant |
 |---|---|
 | `lvpfh` | مرحبا |
@@ -111,6 +113,8 @@ With HarfFlip running, `cargo run --example live` opens a small text box and tes
 **كتبت جملة كاملة ثم اكتشفت أن لغة لوحة المفاتيح خاطئة؟ اضغط Win + Space وسيتم تصحيحها.**
 
 حرف فليب أداة صغيرة لويندوز تحوّل النص المكتوب بلغة خاطئة إلى ما كنت تقصده، من الإنجليزية إلى العربية وبالعكس. مثلًا `lvpfh` تصبح «مرحبا».
+
+[![عرض توضيحي: جملة مكتوبة بلغة خاطئة تتحوّل إلى الصحيحة عند الضغط على Win + Space](assets/demo-arabic.gif)](assets/demo-arabic.mp4)
 
 **طريقة التشغيل**
 
