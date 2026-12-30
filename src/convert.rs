@@ -1,0 +1,81 @@
+//! Flips text we did not see being typed, by working out which keys would have produced it.
+use crate::layout::{is_arabic, translate, Key, Layout, Output};
+use std::collections::HashMap;
+
+/// Some(true) if the text is mostly Arabic, None if it has no letters at all.
+pub fn mostly_arabic(text: &str) -> Option<bool> {
+    let letters = text.chars().filter(|c| c.is_alphabetic());
+    let (ar, other): (Vec<char>, Vec<char>) = letters.partition(|c| ('\u{600}'..='\u{6FF}').contains(c));
+    (ar.len() + other.len() > 0).then_some(ar.len() > other.len())
+}
+
+/// Letters that `from` cannot type (such as English words inside Arabic text) stay as they are.
+pub fn convert(text: &str, from: Layout, to: Layout) -> String {
+    let mut keys: HashMap<String, Key> = HashMap::new();
+    for scan in 1..0x59 {
+        for shift in [false, true] {
+            let key = Key { scan, shift, altgr: false, caps: false };
+            if let Output::Text(t) = translate(key, from) {
+                keys.entry(t).or_insert(key);
+            }
+        }
+    }
+    let flip = |s: &str| match translate(*keys.get(s)?, to) {
+        Output::Text(t) | Output::Dead(t) => Some(t),
+        Output::Nothing => None,
+    };
+
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let one = chars[i].to_string();
+        let single = flip(&one).unwrap_or(one);
+        if let Some(second) = chars.get(i + 1).map(char::to_string) {
+            // Two letters from one key: "لا" is B on Arabic 101.
+            if let Some(joined) = flip(&format!("{}{second}", chars[i])) {
+                let apart = single.clone() + &flip(&second).unwrap_or(second);
+                let next = chars.get(i + 2).map(|c| flip(&c.to_string()).unwrap_or(c.to_string()));
+                out += if is_arabic(from) && apart == "gh" && looks_like_gh(&out, next.as_deref()) { &apart } else { &joined };
+                i += 2;
+                continue;
+            }
+        }
+        out += &single;
+        i += 1;
+    }
+    out
+}
+
+/// "لا" can be B, or G then H. Guess GH only where English usually has it:
+/// light, thought, high, though, weigh. Everything else (about, trouble) is B.
+fn looks_like_gh(before: &str, next: Option<&str>) -> bool {
+    let ends = |s: &[&str]| s.iter().any(|e| before.ends_with(e));
+    let word_ends = next.is_none_or(|n| !n.chars().all(char::is_alphabetic));
+    ends(&["ei"]) || (ends(&["i", "ou", "au"]) && (word_ends || next == Some("t")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_existing_text() {
+        // Uses the installed layouts; needs US English and Arabic 101.
+        let list = crate::layout::installed();
+        let en = *list.iter().find(|l| **l & 0x3ff == 9).unwrap();
+        let ar = *list.iter().find(|l| is_arabic(**l)).unwrap();
+
+        assert_eq!(convert("lvpfh", en, ar), "مرحبا");
+        assert_eq!(convert("اثممخ", ar, en), "hello");
+        assert_eq!(convert("lvpfh\r\nhgsghl 12", en, ar), "مرحبا\r\nالسلام 12");
+        assert_eq!(convert("lvpfh مرحبا", en, ar), "مرحبا مرحبا");
+        for text in ["about", "trouble", "light", "thought", "high", "eight", "Big job", "it is high, ok?"] {
+            assert_eq!(convert(&convert(text, en, ar), ar, en), text);
+        }
+
+        assert_eq!(mostly_arabic("مرحبا ok"), Some(true));
+        assert_eq!(mostly_arabic("hello"), Some(false));
+        assert_eq!(mostly_arabic("12 - 3"), None);
+    }
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>HarfFlip</title>
+  <defs><clipPath id="face"><rect x="40" y="28" width="432" height="412" rx="92"/></clipPath></defs>
+  <rect x="40" y="60" width="432" height="424" rx="92" fill="#0A5F66"/>
+  <g clip-path="url(#face)">
+    <rect x="40" y="28" width="432" height="412" fill="#FFC145"/>
+    <path d="M40 28H472L40 440Z" fill="#12848A"/>
+  </g>
+  <g fill="none" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#FFFFFF" d="M100 232L162 88L224 232M124 182H200"/>
+    <path stroke="#0B2B33" d="M386 236C358 216 318 226 318 256C318 282 350 290 388 280C330 288 288 316 292 352C296 398 362 404 412 378"/>
+  </g>
+</svg>

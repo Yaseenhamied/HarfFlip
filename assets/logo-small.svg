@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>HarfFlip</title>
+  <defs><clipPath id="face"><rect x="2" y="2" width="60" height="60" rx="13"/></clipPath></defs>
+  <g clip-path="url(#face)">
+    <rect width="64" height="64" fill="#FFC145"/>
+    <path d="M0 0H40L0 40Z" fill="#12848A"/>
+  </g>
+  <path fill="none" stroke="#0B2B33" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"
+    d="M44 17C35 10 23 14 24 23C25 31 35 33 45 30C28 32 16 38 18 46C20 57 38 57 50 51"/>
+</svg>
