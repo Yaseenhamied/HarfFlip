@@ -32,6 +32,10 @@ impl Typed {
         self.strokes.is_empty()
     }
 
+    pub fn text(&self) -> String {
+        self.strokes.iter().map(|s| s.shown.as_str()).collect()
+    }
+
     pub fn push(&mut self, key: Option<Key>, shown: String) {
         if self.strokes.len() == MAX_STROKES {
             self.strokes.remove(0);
@@ -59,7 +63,7 @@ impl Typed {
             }
         }
         self.layout = target;
-        Replacement { erase, text: self.strokes.iter().map(|s| s.shown.as_str()).collect() }
+        Replacement { erase, text: self.text() }
     }
 }
 

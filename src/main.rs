@@ -5,12 +5,13 @@ mod convert;
 mod layout;
 mod typed;
 
+use convert::History;
 use layout::{Key, Layout, Output};
 use std::{
     cell::RefCell,
     mem::{size_of, zeroed},
     ptr::{null, null_mut},
-    sync::atomic::{AtomicBool, Ordering::SeqCst},
+    sync::Mutex,
     thread::{sleep, spawn},
     time::{Duration, Instant},
 };
@@ -28,6 +29,9 @@ use windows_sys::{
 const OURS: usize = 0x464C_4950;
 const WM_FLIP: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
+// From winuser.h; windows-sys keeps these with the common controls.
+const EM_REPLACESEL: u32 = 0x00C2;
+const ES_READONLY: i32 = 0x0800;
 const MENU_PAUSE: usize = 1;
 const MENU_AUTOSTART: usize = 2;
 const MENU_EXIT: usize = 3;
@@ -44,15 +48,34 @@ struct State {
     win_taken: bool,
     space_taken: bool,
     after_dead_key: bool,
-    /// The last thing done looked like selecting text (drag, double-click, Shift+arrow, Ctrl+A).
-    maybe_selected: bool,
+    /// Windows where the last thing done looked like selecting text (drag, double-click,
+    /// Shift+arrow, Ctrl+A). Per window, so leaving and coming back doesn't lose it.
+    selected_in: Vec<isize>,
+    /// The window where everything was selected with Ctrl+A, if that was the last thing done there.
+    all_selected_in: isize,
     last_click: Option<(Instant, POINT)>,
     paused: bool,
     taskbar_created: u32,
 }
 
-/// A selection is being replaced on a worker thread.
-static BUSY: AtomicBool = AtomicBool::new(false);
+/// Held while a selection is being replaced, so a quick second flip waits its turn.
+static REPLACING: Mutex<()> = Mutex::new(());
+static HISTORY: Mutex<History> = Mutex::new(History::new());
+
+impl State {
+    fn set_selected(&mut self, window: isize, selected: bool) {
+        self.selected_in.retain(|w| *w != window);
+        if self.all_selected_in == window {
+            self.all_selected_in = 0;
+        }
+        if selected {
+            self.selected_in.push(window);
+            if self.selected_in.len() > 100 {
+                self.selected_in.remove(0); // mostly windows that have closed since
+            }
+        }
+    }
+}
 
 thread_local!(static STATE: RefCell<State> = RefCell::default());
 
@@ -84,8 +107,13 @@ fn main() {
 
         // Clicks move the cursor, so we need to hear about them. Raw input, unlike a
         // mouse hook, cannot slow the mouse down.
-        let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
-        let mouse_ok = RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0;
+        let listen = |page, usage| {
+            let device = RAWINPUTDEVICE { usUsagePage: page, usUsage: usage, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
+            RegisterRawInputDevices(&device, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0
+        };
+        let mouse_ok = listen(1, 2);
+        listen(0x0D, 0x04); // touchscreen, if there is one
+        listen(0x0D, 0x02); // pen
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), inst, 0);
         if !mouse_ok || hook.is_null() {
             MessageBoxW(null_mut(), w!("HarfFlip could not start listening to the keyboard and mouse."), APP, MB_ICONERROR);
@@ -157,7 +185,7 @@ unsafe fn on_key(s: &mut State, kb: &KBDLLHOOKSTRUCT, down: bool) -> bool {
             return true; // auto-repeat
         }
         // Nothing to flip, or Win+Shift+Space: leave Windows' own language switch alone.
-        let selection = s.maybe_selected && !in_terminal();
+        let selection = s.selected_in.contains(&(GetForegroundWindow() as isize)) && !in_terminal();
         if (s.typed.is_empty() && !selection) || shift || ctrl || alt {
             return s.win_taken;
         }
@@ -168,7 +196,17 @@ unsafe fn on_key(s: &mut State, kb: &KBDLLHOOKSTRUCT, down: bool) -> bool {
         return true;
     }
     s.win_taken = false;
-    s.maybe_selected = (shift && (VK_PRIOR..=VK_DOWN).contains(&vk)) || (ctrl && !alt && vk == VK_A);
+    // Copying, formatting, saving or switching windows leaves the selection as it is.
+    let keeps_selection = win || (alt && !ctrl)
+        || (ctrl && !alt && matches!(vk, VK_C | VK_INSERT | VK_B | VK_I | VK_U | VK_S | VK_TAB));
+    if !keeps_selection {
+        let window = GetForegroundWindow() as isize;
+        let all = ctrl && !alt && vk == VK_A;
+        s.set_selected(window, all || (shift && (VK_PRIOR..=VK_DOWN).contains(&vk)));
+        if all {
+            s.all_selected_in = window;
+        }
+    }
 
     if win || (ctrl != alt) {
         s.typed.clear(); // a shortcut: may have pasted, undone or moved something
@@ -218,7 +256,10 @@ unsafe fn flip() {
         let to_arabic = !layout::is_arabic(from);
         let target = pick_layout(s, to_arabic)?;
         if to_arabic { s.last_other = from } else { s.last_arabic = from }
-        Some((s.typed.window, target, s.typed.flip(target)))
+        let before = s.typed.text();
+        let change = s.typed.flip(target);
+        remember((before, from), (change.text.clone(), target));
+        Some((s.typed.window, target, change))
     }) else { return };
 
     // Switch the keyboard too, so the next letter is already in the right language.
@@ -238,6 +279,12 @@ unsafe fn flip() {
     send(&keys);
 }
 
+fn remember(before: (String, Layout), after: (String, Layout)) {
+    if let Ok(mut history) = HISTORY.lock() {
+        history.remember(before, after);
+    }
+}
+
 /// The keyboard to use for Arabic / not Arabic: the one last used, else the first installed.
 fn pick_layout(s: &State, arabic: bool) -> Option<Layout> {
     let list = layout::installed();
@@ -248,30 +295,38 @@ fn pick_layout(s: &State, arabic: bool) -> Option<Layout> {
 
 unsafe fn flip_selection() {
     let (window, current) = focus();
-    let Some((hwnd, arabic, other)) = STATE.with_borrow_mut(|s| {
+    let Some((hwnd, arabic, other, all)) = STATE.with_borrow_mut(|s| {
+        let top = GetForegroundWindow() as isize;
+        let all = s.all_selected_in == top;
+        s.set_selected(top, false); // pasting will replace it
         if layout::is_arabic(current) { s.last_arabic = current } else { s.last_other = current }
-        Some((s.hwnd, pick_layout(s, true)?, pick_layout(s, false)?))
+        Some((s.hwnd, pick_layout(s, true)?, pick_layout(s, false)?, all))
     }) else { return };
-    if BUSY.swap(true, SeqCst) {
-        return;
-    }
     // Copying waits on other programs. Doing that here would stall the keyboard for everyone.
     spawn(move || {
-        let target = unsafe { replace_selection(hwnd, arabic, other) }
-            // No text was selected after all: just switch language, as Windows would have.
-            .unwrap_or(if layout::is_arabic(current) { other } else { arabic });
-        unsafe { PostMessageW(window as _, WM_INPUTLANGCHANGEREQUEST, 0, target) };
-        BUSY.store(false, SeqCst);
+        let _turn = REPLACING.lock();
+        match unsafe { replace_selection(hwnd, arabic, other, all) } {
+            Some(target) => unsafe { PostMessageW(window as _, WM_INPUTLANGCHANGEREQUEST, 0, target); },
+            // No text was selected after all: hand Win+Space back to Windows.
+            None => unsafe {
+                send(&[
+                    input(VK_LWIN, 0x5B, KEYEVENTF_EXTENDEDKEY),
+                    input(VK_SPACE, 0x39, 0),
+                    input(VK_SPACE, 0x39, KEYEVENTF_KEYUP),
+                    input(VK_LWIN, 0x5B, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+                ])
+            },
+        }
     });
 }
 
 /// Returns the layout the text is now in, or None if there was nothing to flip.
-unsafe fn replace_selection(hwnd: isize, arabic: Layout, other: Layout) -> Option<Layout> {
+unsafe fn replace_selection(hwnd: isize, arabic: Layout, other: Layout, all: bool) -> Option<Layout> {
     let saved = clipboard::save(hwnd)?;
     let before = clipboard::version();
     // Ctrl+Insert rather than Ctrl+C, which would stop a running program in a terminal.
     chord(VK_INSERT, 0x52, KEYEVENTF_EXTENDEDKEY);
-    let deadline = Instant::now() + Duration::from_millis(500);
+    let deadline = Instant::now() + Duration::from_millis(800);
     while clipboard::version() == before {
         if Instant::now() > deadline {
             return None; // clipboard untouched, nothing to restore
@@ -281,23 +336,60 @@ unsafe fn replace_selection(hwnd: isize, arabic: Layout, other: Layout) -> Optio
     sleep(Duration::from_millis(30)); // some apps add formats one by one
 
     let flipped = clipboard::text(hwnd).and_then(|text| {
-        let (from, to) = if convert::mostly_arabic(&text)? { (arabic, other) } else { (other, arabic) };
-        Some((convert::convert(&text, from, to), to))
+        // Selecting a whole paragraph often takes its line break along.
+        let body = text.trim_end_matches(['\r', '\n']);
+        let line_end = match clipboard::word_paragraph_end(hwnd) {
+            Some(true) if all => "", // a document always keeps its very last paragraph mark
+            Some(true) => "\r\n\r\n", // Word drops the last one when it pastes
+            Some(false) => "",
+            None => &text[body.len()..],
+        };
+        let (from, to) = if convert::mostly_arabic(body)? { (arabic, other) } else { (other, arabic) };
+        let known = HISTORY.lock().ok().and_then(|h| h.recall(body));
+        let (flipped, to) = known.unwrap_or_else(|| {
+            let flipped = convert::convert(body, from, to);
+            remember((body.to_string(), from), (flipped.clone(), to));
+            (flipped, to)
+        });
+        Some((flipped + line_end, to))
     });
     let mut ours = clipboard::version();
     if let Some((text, _)) = &flipped {
         // Pasting, not typing: line breaks can't send a chat message, and nothing happens
         // on a read-only page instead of triggering its keyboard shortcuts.
-        if clipboard::set(hwnd, &clipboard::as_contents(text)) {
+        if replace_in_text_box(text) {
+            // Done without the clipboard.
+        } else if clipboard::set(hwnd, &clipboard::as_contents(text)) {
             ours = clipboard::version();
-            chord(VK_V, 0x2F, 0);
-            sleep(Duration::from_millis(700)); // the app reads the clipboard in its own time
+            if clipboard::wait_until_free(hwnd) {
+                chord(VK_V, 0x2F, 0);
+                sleep(Duration::from_millis(700)); // the app reads the clipboard in its own time
+            }
         }
     }
     if clipboard::version() == ours {
         clipboard::set(hwnd, &saved); // unless the user copied something new meanwhile
     }
     flipped.map(|(_, to)| to)
+}
+
+/// Standard Windows text boxes accept a replacement for the selection directly, which can't fail
+/// halfway the way a paste can.
+unsafe fn replace_in_text_box(text: &str) -> bool {
+    let (window, _) = focus();
+    let window = window as HWND;
+    if class_name(window) != "Edit" || GetWindowLongW(window, GWL_STYLE) & ES_READONLY != 0 {
+        return false;
+    }
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let can_undo = 1;
+    SendMessageTimeoutW(window, EM_REPLACESEL, can_undo, text.as_ptr() as _, SMTO_ABORTIFHUNG, 2000, null_mut()) != 0
+}
+
+unsafe fn class_name(window: HWND) -> String {
+    let mut name = [0u16; 64];
+    let n = GetClassNameW(window, name.as_mut_ptr(), 64);
+    String::from_utf16_lossy(&name[..n.max(0) as usize])
 }
 
 unsafe fn chord(vk: u16, scan: u16, flags: u32) {
@@ -311,9 +403,7 @@ unsafe fn chord(vk: u16, scan: u16, flags: u32) {
 
 /// Text selected in a terminal can't be replaced, and pasting there could run commands.
 unsafe fn in_terminal() -> bool {
-    let mut name = [0u16; 64];
-    let n = GetClassNameW(GetForegroundWindow(), name.as_mut_ptr(), 64);
-    let name = String::from_utf16_lossy(&name[..n.max(0) as usize]);
+    let name = class_name(GetForegroundWindow());
     ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "mintty", "PuTTY"].contains(&name.as_str())
 }
 
@@ -366,7 +456,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
     match msg {
         WM_FLIP => flip(),
         WM_INPUT => {
-            on_mouse_button(mouse_buttons(lp));
+            match pointer_input(lp) {
+                Pointer::Mouse(buttons) => on_mouse_button(buttons),
+                Pointer::Touch => STATE.with_borrow_mut(|s| s.typed.clear()),
+            }
             return DefWindowProcW(hwnd, msg, wp, lp);
         }
         WM_TRAY if matches!(lp as u32, WM_RBUTTONUP | WM_LBUTTONUP) => menu(hwnd),
@@ -386,6 +479,8 @@ unsafe fn on_mouse_button(buttons: u32) {
     }
     let mut at = POINT { x: 0, y: 0 };
     GetCursorPos(&mut at);
+    // The window under the pointer: a click on the taskbar says nothing about the document.
+    let window = GetAncestor(WindowFromPoint(at), GA_ROOT) as isize;
     let near = |p: POINT| (p.x - at.x).abs() <= 4 && (p.y - at.y).abs() <= 4;
     STATE.with_borrow_mut(|s| {
         if buttons & ANY_DOWN != 0 {
@@ -393,20 +488,32 @@ unsafe fn on_mouse_button(buttons: u32) {
         }
         if buttons & RI_MOUSE_LEFT_BUTTON_DOWN != 0 {
             let double = s.last_click.is_some_and(|(when, p)| when.elapsed().as_millis() <= GetDoubleClickTime() as u128 && near(p));
-            s.maybe_selected = double || held(VK_SHIFT);
+            s.set_selected(window, double || held(VK_SHIFT));
             s.last_click = Some((Instant::now(), at));
         }
         if buttons & RI_MOUSE_LEFT_BUTTON_UP != 0 && s.last_click.is_some_and(|(_, p)| !near(p)) {
-            s.maybe_selected = true; // dragged
+            // Dragged. The button may have been let go outside the window it started in.
+            s.set_selected(GetForegroundWindow() as isize, true);
         }
     });
 }
 
-unsafe fn mouse_buttons(lp: LPARAM) -> u32 {
+enum Pointer {
+    Mouse(u32),
+    Touch,
+}
+
+unsafe fn pointer_input(lp: LPARAM) -> Pointer {
+    let mut header: RAWINPUTHEADER = zeroed();
+    let mut size = size_of::<RAWINPUTHEADER>() as u32;
+    GetRawInputData(lp as _, RID_HEADER, &mut header as *mut _ as _, &mut size, size_of::<RAWINPUTHEADER>() as u32);
+    if header.dwType == RIM_TYPEHID {
+        return Pointer::Touch;
+    }
     let mut raw: RAWINPUT = zeroed();
     let mut size = size_of::<RAWINPUT>() as u32;
     let n = GetRawInputData(lp as _, RID_INPUT, &mut raw as *mut _ as _, &mut size, size_of::<RAWINPUTHEADER>() as u32);
-    if n == u32::MAX { 0 } else { raw.data.mouse.Anonymous.Anonymous.usButtonFlags as u32 }
+    Pointer::Mouse(if n == u32::MAX { 0 } else { raw.data.mouse.Anonymous.Anonymous.usButtonFlags as u32 })
 }
 
 unsafe fn tray(hwnd: HWND, action: u32) {

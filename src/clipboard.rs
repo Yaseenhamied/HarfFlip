@@ -10,7 +10,7 @@ struct Open;
 impl Open {
     /// Another program may be holding the clipboard for a moment, so keep trying briefly.
     fn new(owner: isize) -> Option<Self> {
-        for _ in 0..20 {
+        for _ in 0..100 {
             if unsafe { OpenClipboard(owner as _) } != 0 {
                 return Some(Open);
             }
@@ -77,6 +77,20 @@ pub fn text(owner: isize) -> Option<String> {
     Some(String::from_utf16_lossy(&units))
 }
 
+/// Word's plain text is wrong about whether the selection included the final paragraph mark, which
+/// would join two paragraphs or add an empty one. Its formatted copy gets it right.
+/// None when the text didn't come from Word (or Outlook, which shares its editor).
+pub fn word_paragraph_end(owner: isize) -> Option<bool> {
+    let _open = Open::new(owner)?;
+    let rtf = unsafe { get(RegisterClipboardFormatW(w!("Rich Text Format"))) }?;
+    paragraph_end(&String::from_utf8_lossy(&rtf))
+}
+
+fn paragraph_end(rtf: &str) -> Option<bool> {
+    let body = &rtf[..rtf.find("{\\*\\themedata")?];
+    Some(body.trim_end_matches(|c: char| c.is_whitespace() || c == '}').ends_with("\\par"))
+}
+
 pub fn set(owner: isize, contents: &Contents) -> bool {
     let Some(_open) = Open::new(owner) else { return false };
     unsafe {
@@ -92,10 +106,42 @@ pub fn set(owner: isize, contents: &Contents) -> bool {
     true
 }
 
+/// Waits until no other program is reading the clipboard. Clipboard managers do that right after
+/// every change, and an app told to paste at that moment may erase the selection and insert nothing.
+pub fn wait_until_free(owner: isize) -> bool {
+    let mut free = 0;
+    for _ in 0..200 {
+        if unsafe { OpenClipboard(owner as _) } != 0 {
+            unsafe { CloseClipboard() };
+            free += 1;
+            if free == 10 {
+                return true;
+            }
+        } else {
+            free = 0;
+        }
+        sleep(Duration::from_millis(5));
+    }
+    false
+}
+
 pub fn as_contents(text: &str) -> Contents {
     vec![(CF_UNICODETEXT, text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())]
 }
 
 pub fn version() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paragraph_end;
+
+    #[test]
+    fn reads_the_paragraph_end_from_word() {
+        // Shortened from what Word really puts on the clipboard.
+        assert_eq!(paragraph_end("{\\rtf1 hello\r\n\\par }{\\*\\themedata 50}"), Some(true));
+        assert_eq!(paragraph_end("{\\rtf1 hello}\r\n{\\*\\themedata 50}"), Some(false));
+        assert_eq!(paragraph_end("{\\rtf1 hello\\par }"), None);
+    }
 }

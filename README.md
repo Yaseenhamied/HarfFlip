@@ -24,7 +24,7 @@ One small file. No installer, no account, no internet connection used.
 2. Double-click it. The app isn't code-signed, so Windows may show a blue warning: choose **More info → Run anyway**. The full source code is here if you'd rather check it or build it yourself.
 3. Look for the **ع** icon near the clock. Right-click it to **Start with Windows**, **Pause** or **Exit**.
 
-You need Windows 10 or 11 (64-bit) with an Arabic keyboard and one other keyboard installed.
+**What you need:** 64-bit Windows 10 or 11, with an Arabic keyboard and one other keyboard added in Windows settings. Nothing else: no Rust, no .NET, no Visual C++ package. Everything it uses is already part of Windows.
 
 ## How to use it
 
@@ -32,7 +32,7 @@ You need Windows 10 or 11 (64-bit) with an Arabic keyboard and one other keyboar
 |---|---|
 | Type, then **Win + Space** | What you just typed is flipped, and the keyboard language switches so you can carry on |
 | **Win + Space** again | Flips it back |
-| Select text, then **Win + Space** | The selected text is flipped (undo with Ctrl + Z) |
+| Select any text, even an old paragraph, then **Win + Space** | The selected text is flipped. Select it and press again to get the original back |
 | **Win + Space** with nothing to flip | Switches language, as Windows normally does |
 | **Win + Shift + Space** | Always just switches language |
 
@@ -42,7 +42,8 @@ You need Windows 10 or 11 (64-bit) with an Arabic keyboard and one other keyboar
 
 A tool that reacts to typing has to see your keys, so here is exactly what it does with them:
 
-- Recent keys are held in memory only, and forgotten as soon as you click, press Enter or switch windows.
+- Recent keys are held in memory only, and forgotten when you click, press Enter or type in another window.
+- Your last 20 flips are also kept in memory until you exit HarfFlip, so it can give you back the exact original.
 - Nothing you type is written to disk. There is no log.
 - It has no network code at all.
 - To flip *selected* text it copies the selection, pastes the result, and then restores your clipboard. The original selection may appear in your Win + V history, because the app you are in does the copying.
@@ -55,7 +56,7 @@ HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to 
 
 **One key can make two letters.** On Arabic 101, the B key types `لا`. HarfFlip counts letters on screen, not key presses, so it erases exactly the right amount.
 
-**Selected text is worked out backwards.** There is no key history for it, so each letter is traced back to the key that types it. `لا` could then be B, or G followed by H. HarfFlip looks at the neighbouring letters to tell *about* from *light*.
+**Selected text is worked out backwards.** There is no key history for it, so each letter is traced back to the key that types it. `لا` could then be B, or G followed by H. HarfFlip looks at the neighbouring letters to tell *about* from *light*, and if it flipped that text earlier, it simply restores the original.
 
 **It shares Win + Space with Windows.** A keyboard hook takes the shortcut over only when there is something to flip.
 
@@ -70,6 +71,8 @@ HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to 
 ## Known limits
 
 - It can't work inside programs running as administrator, unless HarfFlip is too.
+- Select text with the mouse or keyboard. HarfFlip doesn't notice a *Select all* chosen from a menu, or text selected by touch.
+- In Word, flipping a selection that includes the very last paragraph can leave an empty line at the end of the document.
 - Selected text in terminals is left alone, because pasting there could run commands.
 - Flipped selections are pasted as plain text, so bold or links inside them are lost.
 - If an app autocorrects a word to a different length while you type, the flip can be off by a letter or so.

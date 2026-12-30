@@ -70,6 +70,30 @@ fn looks_like_gh(before: &str, next: Option<&str>) -> bool {
     ends(&["ei"]) || (ends(&["i", "ou", "au"]) && (word_ends || next == Some("t")))
 }
 
+/// The last few flips, in memory only, so selecting a flipped text and flipping it again gives
+/// back exactly what was there. Working it out from the letters can't always tell B from GH.
+pub struct History(Vec<[(String, Layout); 2]>);
+
+impl History {
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn remember(&mut self, before: (String, Layout), after: (String, Layout)) {
+        if self.0.len() == 20 {
+            self.0.remove(0);
+        }
+        self.0.push([before, after]);
+    }
+
+    /// The other side of an earlier flip of exactly this text.
+    pub fn recall(&self, text: &str) -> Option<(String, Layout)> {
+        self.0.iter().rev().find_map(|[a, b]| {
+            if b.0 == text { Some(a.clone()) } else if a.0 == text { Some(b.clone()) } else { None }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,6 +115,12 @@ mod tests {
         for text in ["about", "trouble", "light", "thought", "high", "eight", "Big job", "it is high, ok?"] {
             assert_eq!(convert(&convert(text, en, ar), ar, en), text);
         }
+
+        let mut history = History::new();
+        history.remember(("hgsghl".into(), en), ("السلام".into(), ar));
+        assert_eq!(history.recall("السلام"), Some(("hgsghl".into(), en)));
+        assert_eq!(history.recall("hgsghl"), Some(("السلام".into(), ar)));
+        assert_eq!(history.recall("سلام"), None);
 
         assert_eq!(mostly_arabic("مرحبا ok"), Some(true));
         assert_eq!(mostly_arabic("hello"), Some(false));
