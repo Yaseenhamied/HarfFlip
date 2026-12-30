@@ -73,9 +73,10 @@ HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to 
 - Selected text in terminals is left alone, because pasting there could run commands.
 - Flipped selections are pasted as plain text, so bold or links inside them are lost.
 - If an app autocorrects a word to a different length while you type, the flip can be off by a letter or so.
+- When flipping *selected* English to Arabic, a capital at the start of a word may be treated as autocorrect: `Hg` becomes `ال`, not `أل`.
 - When flipping *selected* Arabic to English, a rare word may get `b` where you meant `gh`, or the reverse.
 
-This is an early version. It has been tested in Microsoft Edge and in standard Windows text boxes; reports about other apps are very welcome.
+This is an early version. It has been tested in Microsoft Word, Google Chrome, Microsoft Edge and standard Windows text boxes; reports about other apps are very welcome.
 
 ## Rate it, or tell me what's wrong
 
