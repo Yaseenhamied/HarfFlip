@@ -7,6 +7,7 @@ use std::{
     cell::RefCell,
     ffi::c_void,
     path::PathBuf,
+    process::Command,
     ptr::{null, null_mut},
     sync::{atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering}, mpsc, OnceLock},
     thread::{sleep, spawn},
@@ -151,7 +152,15 @@ static TOUCHED: AtomicUsize = AtomicUsize::new(0);
 static FIRST_CHECK: AtomicBool = AtomicBool::new(true);
 static WORKER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 
+/// How HarfFlip asks a fresh copy of itself whether the permission is there.
+const ASK: &str = "--allowed";
+/// Opened by the previous copy, right after the permission was given.
+const NOW_ALLOWED: &str = "--now-allowed";
+
 pub fn main() {
+    if started_with(ASK) {
+        std::process::exit(!field::allowed() as i32);
+    }
     autoreleasepool(|_| unsafe {
         let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
         let menu_bar_only: isize = 1;
@@ -202,6 +211,9 @@ extern "C" fn check_permission(_: Ref, _: *mut c_void) {
         } else if allowed {
             return true;
         }
+        if !allowed {
+            reopen_if_allowed();
+        }
         for tap in s.taps.drain(..) {
             CFMachPortInvalidate(tap);
             CFRelease(tap);
@@ -212,6 +224,24 @@ extern "C" fn check_permission(_: Ref, _: *mut c_void) {
     autoreleasepool(|_| show_listening(listening));
 }
 
+fn started_with(option: &str) -> bool {
+    std::env::args().nth(1).is_some_and(|a| a == option)
+}
+
+/// macOS may keep telling a running app "no" after the user has allowed it, but a new process gets
+/// the current answer.
+fn reopen_if_allowed() {
+    if started_with(NOW_ALLOWED) {
+        return; // once is enough: never go round in circles
+    }
+    let (Ok(exe), Some(app)) = (std::env::current_exe(), app_folder()) else { return };
+    if Command::new(exe).arg(ASK).status().is_ok_and(|s| s.success())
+        && Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", NOW_ALLOWED]).status().is_ok_and(|s| s.success())
+    {
+        std::process::exit(0);
+    }
+}
+
 /// Without the permission the shortcut does nothing, so the icon has to say so.
 fn show_listening(listening: bool) {
     MENU.with_borrow_mut(|menu| unsafe {
@@ -220,7 +250,7 @@ fn show_listening(listening: bool) {
         let (title, status) = if listening { (TITLE, READY) } else { (TITLE_WAITING, WAITING) };
         let _: () = msg_send![&*menu.button, setTitle: &*NSString::from_str(title)];
         let _: () = msg_send![&*menu.status, setTitle: &*NSString::from_str(status)];
-        if listening && !FIRST_CHECK.load(Ordering::Relaxed) {
+        if listening && (started_with(NOW_ALLOWED) || !FIRST_CHECK.load(Ordering::Relaxed)) {
             // From a timer of its own: a message opened right here would stop the permission
             // checks until it is closed.
             let none: Option<&AnyObject> = None;
@@ -678,6 +708,11 @@ unsafe fn add_menu() {
     std::mem::forget(status); // needed for as long as the app runs, and nothing else holds on to it
 }
 
+fn app_folder() -> Option<PathBuf> {
+    // HarfFlip.app/Contents/MacOS/harfflip
+    Some(std::env::current_exe().ok()?.ancestors().nth(3)?.to_path_buf())
+}
+
 fn autostart_file() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/LaunchAgents/io.github.yaseenhamied.harfflip.plist"))
 }
@@ -688,8 +723,7 @@ fn toggle_autostart() {
         let _ = std::fs::remove_file(file);
         return;
     }
-    // HarfFlip.app/Contents/MacOS/harfflip
-    let Some(app) = std::env::current_exe().ok().and_then(|exe| Some(exe.ancestors().nth(3)?.to_path_buf())) else { return };
+    let Some(app) = app_folder() else { return };
     let app = app.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
     let _ = std::fs::create_dir_all(file.parent().unwrap());
     let _ = std::fs::write(file, format!(r#"<?xml version="1.0" encoding="UTF-8"?>

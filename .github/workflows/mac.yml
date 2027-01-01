@@ -48,14 +48,7 @@ jobs:
           exit $result
       - name: First launch, before and after allowing Accessibility
         if: success() || failure()
-        run: |
-          sw_vers; mkdir shots
-          open $APP; sleep 6; pgrep -x harfflip
-          screencapture -x shots/1-not-allowed.png
-          db="/Library/Application Support/com.apple.TCC/TCC.db"
-          sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServiceAccessibility', 'io.github.yaseenhamied.harfflip', 0, 2, 4, 1, 0)"
-          sleep 6; pgrep -x harfflip
-          screencapture -x shots/2-allowed.png
+        run: sw_vers && bash packaging/first_launch.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
