@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -29,12 +29,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --locked && cargo build --locked --example mac_check
+      - run: cargo build --locked --release && cargo build --locked --example mac_check
       - name: Flipping logic
         run: target/debug/examples/mac_check
       - name: Typing into TextEdit
         if: success() || failure()
-        run: target/debug/examples/mac_check target/debug/harfflip
+        run: target/debug/examples/mac_check target/release/harfflip
       - name: Screenshot
         if: always()
         run: sw_vers && screencapture -x screen.png

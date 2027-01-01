@@ -179,7 +179,8 @@ mod mac {
             self.same("keyboard is now Arabic", layout::current() == ar, true);
             tap(49, GLOBE);
             wait(700);
-            self.same("fn+Space again", self.screen(), "lnpfh".into());
+            // macOS itself capitalises the start of a sentence, as it does with normal typing.
+            self.same("fn+Space again", self.screen().to_lowercase(), "lnpfh".into());
             self.same("keyboard is now English", layout::current() == us, true);
             tap(49, BACKUP);
             wait(700);
@@ -192,7 +193,7 @@ mod mac {
             self.same("Arabic to English", self.screen(), "hello".into());
             keys(" ok", us);
             wait(200);
-            self.same("keep typing afterwards", self.screen(), "hello ok".into());
+            self.same("keep typing afterwards", self.screen().to_lowercase(), "hello ok".into());
 
             self.start(us);
             keys("teh cat ", us); // macOS may correct "teh"

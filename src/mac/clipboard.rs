@@ -2,6 +2,9 @@
 use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_foundation::{NSArray, NSData, NSString};
 
+#[link(name = "AppKit", kind = "framework")]
+extern "C" {}
+
 /// For each copied item, its data in every format it came in.
 pub type Contents = Vec<Vec<(Retained<NSString>, Retained<NSData>)>>;
 
