@@ -5,6 +5,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 /// A keyboard layout handle (HKL), kept as a number so it is easy to compare and store.
 pub type Layout = isize;
 
+/// The keys that type letters, digits and symbols, leaving out the numpad.
+pub const KEYS: std::ops::Range<u32> = 1..0x59;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {
     pub scan: u32,
@@ -54,7 +57,7 @@ pub fn translate_vk(vk: u32, key: Key, layout: Layout) -> Output {
 
 /// Finds the key that types `text` in `layout`.
 pub fn find_key(text: &str, layout: Layout) -> Option<Key> {
-    (1..0x59).flat_map(|scan| [false, true].map(|shift| Key { scan, shift, altgr: false, caps: false }))
+    KEYS.flat_map(|scan| [false, true].map(|shift| Key { scan, shift, altgr: false, caps: false }))
         .find(|k| matches!(translate(*k, layout), Output::Text(t) if t == text))
 }
 

@@ -1,5 +1,5 @@
 //! Flips text we did not see being typed, by working out which keys would have produced it.
-use crate::layout::{is_arabic, translate, Key, Layout, Output};
+use crate::layout::{is_arabic, translate, Key, Layout, Output, KEYS};
 use std::collections::HashMap;
 
 /// Some(true) if the text is mostly Arabic, None if it has no letters at all.
@@ -12,7 +12,7 @@ pub fn mostly_arabic(text: &str) -> Option<bool> {
 /// Letters that `from` cannot type (such as English words inside Arabic text) stay as they are.
 pub fn convert(text: &str, from: Layout, to: Layout) -> String {
     let mut keys: HashMap<String, Key> = HashMap::new();
-    for scan in 1..0x59 {
+    for scan in KEYS {
         for shift in [false, true] {
             let key = Key { scan, shift, altgr: false, caps: false };
             if let Output::Text(t) = translate(key, from) {
@@ -94,7 +94,7 @@ impl History {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))] // the Mac has examples/mac_check.rs
 mod tests {
     use super::*;
 

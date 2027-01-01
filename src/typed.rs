@@ -67,7 +67,62 @@ impl Typed {
     }
 }
 
+/// macOS corrects words while you type, so what is on screen can be longer or shorter than what was
+/// typed. Given the text before the cursor, returns how many letters of it came from `typed`.
+/// None if the two don't look like the same words.
+#[cfg(any(target_os = "macos", test))]
+pub fn on_screen(before_cursor: &str, typed: &str) -> Option<usize> {
+    let plain = |s: &str| -> Vec<char> { s.chars().map(|c| if c == '\u{A0}' { ' ' } else { c }).collect() };
+    let (screen, typed) = (plain(before_cursor), plain(typed));
+    if screen.ends_with(&typed) {
+        return Some(typed.len());
+    }
+    let space = |c: Option<&char>| c.is_some_and(|c| c.is_whitespace());
+    let words = typed.split(|c| c.is_whitespace()).filter(|w| !w.is_empty()).count();
+    if words == 0 || space(screen.last()) != space(typed.last()) {
+        return None;
+    }
+    let mut start = screen.len();
+    for _ in 0..words {
+        while start > 0 && space(screen.get(start - 1)) {
+            start -= 1;
+        }
+        if start == 0 {
+            return None; // fewer words than were typed
+        }
+        while start > 0 && !space(screen.get(start - 1)) {
+            start -= 1;
+        }
+    }
+    for _ in typed.iter().take_while(|c| c.is_whitespace()) {
+        if start > 0 && space(screen.get(start - 1)) {
+            start -= 1;
+        }
+    }
+    let len = screen.len() - start;
+    (len.abs_diff(typed.len()) <= 3.max(typed.len() / 4)).then_some(len)
+}
+
 #[cfg(test)]
+mod on_screen_tests {
+    use super::on_screen;
+
+    #[test]
+    fn finds_typed_words_after_autocorrect() {
+        assert_eq!(on_screen("hello lvpfh", "lvpfh"), Some(5));
+        assert_eq!(on_screen("ab", "b"), Some(1)); // started in the middle of a word
+        assert_eq!(on_screen("see the cat", "teh cat"), Some(7));
+        assert_eq!(on_screen("ok lava ", "lvpfh "), Some(5));
+        assert_eq!(on_screen("x Hi. ", "hi  "), Some(4)); // two spaces became a full stop
+        assert_eq!(on_screen("a\u{A0}b", "a b"), Some(3));
+        assert_eq!(on_screen("one the", " teh"), Some(4));
+        assert_eq!(on_screen("a completelydifferent", "teh"), None);
+        assert_eq!(on_screen("one", "one two"), None);
+        assert_eq!(on_screen("", "teh"), None);
+    }
+}
+
+#[cfg(all(test, windows))] // the Mac has examples/mac_check.rs
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;

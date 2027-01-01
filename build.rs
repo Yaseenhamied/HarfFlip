@@ -2,6 +2,9 @@
 use std::{env, process::Command};
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
+        return;
+    }
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=assets/harfflip.ico");
     let out = format!("{}/icon.o", env::var("OUT_DIR").unwrap());

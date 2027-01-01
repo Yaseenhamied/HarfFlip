@@ -1,0 +1,37 @@
+name: Mac
+on:
+  push:
+    branches: [mac-version]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: bash packaging/mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HarfFlip-mac
+          path: dist/HarfFlip-mac.zip
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked && cargo build --locked --example mac_check
+      - name: Flipping logic
+        run: target/debug/examples/mac_check
+      - name: Typing into TextEdit
+        run: target/debug/examples/mac_check target/debug/harfflip
+      - name: Screenshot
+        if: always()
+        run: sw_vers && screencapture -x screen.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen
+          path: screen.png
