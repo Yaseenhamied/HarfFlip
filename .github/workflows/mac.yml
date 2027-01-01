@@ -1,7 +1,8 @@
 name: Mac
 on:
   push:
-    branches: [mac-version]
+    branches: [main, mac-version]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 concurrency:
   group: mac-${{ github.ref }}

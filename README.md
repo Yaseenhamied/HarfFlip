@@ -4,7 +4,7 @@
 
 **You look up and the whole sentence is in the wrong language. Press Win + Space and it's fixed.**
 
-HarfFlip is a tiny Windows tool that turns text typed with the wrong keyboard language into what you meant, Arabic ⇄ English. *Harf* (حرف) is Arabic for *letter*.
+HarfFlip is a tiny tool for Windows, now with a Mac beta, that turns text typed with the wrong keyboard language into what you meant, Arabic ⇄ English. *Harf* (حرف) is Arabic for *letter*.
 
 [![Demo: a sentence typed in the wrong keyboard language turns into the right one when Win + Space is pressed, first into Arabic, then into English.](assets/demo.gif)](assets/demo.mp4)
 
@@ -16,7 +16,9 @@ HarfFlip is a tiny Windows tool that turns text typed with the wrong keyboard la
 
 ### [⬇ Download HarfFlip.exe](https://github.com/Yaseenhamied/HarfFlip/releases/latest/download/HarfFlip.exe)
 
-One small file. No installer, no account, no internet connection used.
+**On a Mac?** [⬇ Download the Mac beta](https://github.com/Yaseenhamied/HarfFlip/releases/download/v0.2.0-beta.1/HarfFlip-mac.zip) and follow [the Mac steps](#on-a-mac-beta). The shortcut there is **fn + Space**.
+
+One small download. No installer, no account, no internet connection used.
 
 [اقرأ بالعربية](#بالعربية)
 
@@ -40,6 +42,28 @@ One small file. No installer, no account, no internet connection used.
 
 "What you just typed" means everything since you last clicked, pressed Enter, Tab or an arrow key, used a shortcut, or changed windows.
 
+## On a Mac (beta)
+
+1. In **System Settings > Keyboard > Input Sources**, make sure you have an Arabic keyboard and one other.
+2. [Download HarfFlip-mac.zip](https://github.com/Yaseenhamied/HarfFlip/releases/download/v0.2.0-beta.1/HarfFlip-mac.zip), unzip it and drag **HarfFlip** to your **Applications** folder.
+3. Open it. macOS blocks it the first time, because the app has no paid Apple certificate. Close the message, go to **System Settings > Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
+4. Allow HarfFlip under **Accessibility** when it asks. It needs this to see what you typed and replace it.
+5. **⚠️ ع⇄A** in the menu bar means the permission is still missing. Once it is on, the ⚠️ goes away and HarfFlip tells you it is ready.
+
+| Do this | And this happens |
+|---|---|
+| Type, then **fn + Space** | What you just typed is flipped, and the keyboard language switches |
+| **fn + Space** again | Flips it back |
+| Select any text, then **fn + Space** | The selected text is flipped |
+| **Control + Option + Command + Space** | The same, for keyboards without an fn key |
+
+**fn** is the bottom left key on every MacBook; newer ones also print 🌐 on it. Click the menu bar icon to pause, start at login or quit.
+
+- **Still ⚠️ although the permission is on?** This can happen after an update. Remove HarfFlip from the Accessibility list with **−**, open it again and allow it again.
+- **Using Wispr Flow?** It uses fn + Space too, so use the longer shortcut.
+
+Works on macOS 11 or newer, on Intel and Apple chips. This is a beta: it is tested automatically in TextEdit and has been tried by hand on one MacBook. [Tell me](https://github.com/Yaseenhamied/HarfFlip/issues) how it does in your apps.
+
 ## Privacy
 
 A tool that reacts to typing has to see your keys, so here is exactly what it does with them:
@@ -48,13 +72,13 @@ A tool that reacts to typing has to see your keys, so here is exactly what it do
 - Your last 20 flips are also kept in memory until you exit HarfFlip, so it can give you back the exact original.
 - Nothing you type is written to disk. There is no log.
 - It has no network code at all.
-- To flip *selected* text it copies the selection, pastes the result, and then restores your clipboard. The original selection may appear in your Win + V history, because the app you are in does the copying.
+- To flip *selected* text it copies the selection, pastes the result, and then restores your clipboard. On a Mac it does this only in apps that don't let it replace the text directly. The original selection may appear in your Win + V history, because the app you are in does the copying.
 
 ## How it's made
 
-HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to Windows through [`windows-sys`](https://crates.io/crates/windows-sys), its only direct dependency. It was built with the help of [Claude Code](https://claude.com/claude-code).
+HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to Windows through [`windows-sys`](https://crates.io/crates/windows-sys), its only direct dependency there. The Mac version shares the flipping logic and talks to macOS through [`objc2`](https://crates.io/crates/objc2). It was built with the help of [Claude Code](https://claude.com/claude-code).
 
-**It remembers keys, not letters.** Most converters use a fixed table: `h` becomes `ا`, and so on. That breaks as soon as someone has a different keyboard. HarfFlip records which *physical key* was pressed and asks Windows what that key types in your other layout. Arabic 101, Arabic 102 and French AZERTY each follow their own key positions, with no tables to maintain.
+**It remembers keys, not letters.** Most converters use a fixed table: `h` becomes `ا`, and so on. That breaks as soon as someone has a different keyboard. HarfFlip records which *physical key* was pressed and asks the system what that key types in your other layout. Arabic 101, Arabic 102 and French AZERTY each follow their own key positions, with no tables to maintain.
 
 **One key can make two letters.** On Arabic 101, the B key types `لا`. HarfFlip counts letters on screen, not key presses, so it erases exactly the right amount.
 
@@ -64,15 +88,14 @@ HarfFlip is written in [Rust](https://www.rust-lang.org/) and talks directly to 
 
 | File | What it does |
 |---|---|
-| [`src/main.rs`](src/main.rs) | Keyboard hook, flipping, tray icon |
-| [`src/layout.rs`](src/layout.rs) | Asks Windows what a key types in a layout |
 | [`src/typed.rs`](src/typed.rs) | Remembers what you just typed |
 | [`src/convert.rs`](src/convert.rs) | Flips selected text |
-| [`src/clipboard.rs`](src/clipboard.rs) | Saves and restores the clipboard |
+| [`src/windows/`](src/windows) | Windows: keyboard hook, tray icon, layouts, clipboard |
+| [`src/mac/`](src/mac) | Mac: keyboard listener, menu bar icon, layouts, clipboard, text fields |
 
 ## Known limits
 
-- It can't work inside programs running as administrator, unless HarfFlip is too.
+- On Windows, it can't work inside programs running as administrator, unless HarfFlip is too.
 - Select text with the mouse or keyboard. HarfFlip doesn't notice a *Select all* chosen from a menu, or text selected by touch.
 - In Word, flipping a selection that includes the very last paragraph can leave an empty line at the end of the document.
 - Selected text in terminals is left alone, because pasting there could run commands.
@@ -98,7 +121,9 @@ cargo test --bins
 cargo build --release
 ```
 
-With HarfFlip running, `cargo run --example live` opens a small text box and tests it with real key presses. Don't type while it runs.
+On a Mac, `bash packaging/mac.sh` builds the app.
+
+With HarfFlip running on Windows, `cargo run --example live` opens a small text box and tests it with real key presses. Don't type while it runs.
 
 ## License
 
@@ -112,7 +137,7 @@ With HarfFlip running, `cargo run --example live` opens a small text box and tes
 
 **كتبت جملة كاملة ثم اكتشفت أن لغة لوحة المفاتيح خاطئة؟ اضغط Win + Space وسيتم تصحيحها.**
 
-حرف فليب أداة صغيرة لويندوز تحوّل النص المكتوب بلغة خاطئة إلى ما كنت تقصده، من الإنجليزية إلى العربية وبالعكس. مثلًا `lvpfh` تصبح «مرحبا».
+حرف فليب أداة صغيرة لويندوز، ولها نسخة تجريبية للماك، تحوّل النص المكتوب بلغة خاطئة إلى ما كنت تقصده، من الإنجليزية إلى العربية وبالعكس. مثلًا `lvpfh` تصبح «مرحبا».
 
 [![عرض توضيحي: جملة مكتوبة بلغة خاطئة تتحوّل إلى الصحيحة عند الضغط على Win + Space](assets/demo-arabic.gif)](assets/demo-arabic.mp4)
 
@@ -127,6 +152,13 @@ With HarfFlip running, `cargo run --example live` opens a small text box and tes
 - اكتب ثم اضغط **Win + Space**: يتحوّل ما كتبته وتتغيّر لغة لوحة المفاتيح لتكمل الكتابة. اضغط مرة أخرى للتراجع.
 - حدّد أي نص ثم اضغط **Win + Space** لتحويله.
 - اضغط **Win + Shift + Space** لتغيير اللغة فقط.
+
+**على الماك (نسخة تجريبية)**
+
+1. [حمّل HarfFlip-mac.zip](https://github.com/Yaseenhamied/HarfFlip/releases/download/v0.2.0-beta.1/HarfFlip-mac.zip)، وفك الضغط، وانقل HarfFlip إلى مجلد **Applications**. يوجد بجانبه دليل مفصّل بالعربية.
+2. افتحه. سيمنعه الماك أول مرة: اذهب إلى **System Settings > Privacy & Security** واضغط **Open Anyway**.
+3. فعّل HarfFlip في **Accessibility** عندما يطلب ذلك. وجود ⚠️ بجانب الأيقونة في الشريط العلوي يعني أن الإذن ما زال ناقصًا.
+4. اكتب ثم اضغط **fn + Space**. زر fn هو الأول من أسفل اليسار.
 
 **الخصوصية:** لا يُحفظ ما تكتبه على الجهاز ولا يُرسل إلى أي مكان، والبرنامج لا يتصل بالإنترنت.
 
