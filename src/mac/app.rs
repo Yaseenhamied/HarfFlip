@@ -8,7 +8,7 @@ use std::{
     ffi::c_void,
     path::PathBuf,
     ptr::{null, null_mut},
-    sync::{atomic::{AtomicIsize, AtomicUsize, Ordering}, mpsc, OnceLock},
+    sync::{atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering}, mpsc, OnceLock},
     thread::{sleep, spawn},
     time::Duration,
 };
@@ -125,7 +125,18 @@ impl State {
     }
 }
 
-thread_local!(static STATE: RefCell<State> = RefCell::default());
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+    static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
+}
+
+/// The parts of the menu bar icon that show whether HarfFlip can work.
+struct Menu {
+    button: Retained<AnyObject>,
+    status: Retained<AnyObject>,
+    actions: Retained<Actions>,
+    listening: bool,
+}
 
 enum Job {
     Typed { before: String, from: Layout, change: Replacement, target: Layout },
@@ -136,6 +147,8 @@ static SHOULD_BE: AtomicIsize = AtomicIsize::new(0);
 /// Counts real key presses and clicks. If it moves while we wait for a slow app, the selection may
 /// have moved too.
 static TOUCHED: AtomicUsize = AtomicUsize::new(0);
+/// If everything is fine from the start, there is no need for a message.
+static FIRST_CHECK: AtomicBool = AtomicBool::new(true);
 static WORKER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 
 pub fn main() {
@@ -176,7 +189,7 @@ unsafe fn alert(app: &AnyObject, title: &str, text: &str) {
 
 extern "C" fn check_permission(_: Ref, _: *mut c_void) {
     let allowed = field::allowed();
-    STATE.with_borrow_mut(|s| unsafe {
+    let listening = STATE.with_borrow_mut(|s| unsafe {
         if allowed && s.taps.is_empty() {
             let keys = tap(0, [KEY_DOWN, KEY_UP, FLAGS_CHANGED].as_slice(), on_key_event);
             // Clicks move the cursor, so we need to hear about them. Only listening, unlike for
@@ -184,17 +197,37 @@ extern "C" fn check_permission(_: Ref, _: *mut c_void) {
             let mouse = tap(1, [LEFT_DOWN, LEFT_UP, RIGHT_DOWN, OTHER_DOWN].as_slice(), on_mouse_event);
             s.taps = [keys, mouse].into_iter().flatten().collect();
             if s.taps.len() == 2 {
-                return;
+                return true;
             }
         } else if allowed {
-            return;
+            return true;
         }
         for tap in s.taps.drain(..) {
             CFMachPortInvalidate(tap);
             CFRelease(tap);
         }
         s.typed.clear();
+        false
     });
+    autoreleasepool(|_| show_listening(listening));
+}
+
+/// Without the permission the shortcut does nothing, so the icon has to say so.
+fn show_listening(listening: bool) {
+    MENU.with_borrow_mut(|menu| unsafe {
+        let Some(menu) = menu.as_mut().filter(|m| m.listening != listening) else { return };
+        menu.listening = listening;
+        let (title, status) = if listening { (TITLE, READY) } else { (TITLE_WAITING, WAITING) };
+        let _: () = msg_send![&*menu.button, setTitle: &*NSString::from_str(title)];
+        let _: () = msg_send![&*menu.status, setTitle: &*NSString::from_str(status)];
+        if listening && !FIRST_CHECK.load(Ordering::Relaxed) {
+            // From a timer of its own: a message opened right here would stop the permission
+            // checks until it is closed.
+            let none: Option<&AnyObject> = None;
+            let _: () = msg_send![&*menu.actions, performSelector: sel!(ready:), withObject: none, afterDelay: 0.0f64];
+        }
+    });
+    FIRST_CHECK.store(false, Ordering::Relaxed);
 }
 
 unsafe fn tap(only_listen: u32, events: &[u32], callback: TapCallback) -> Option<Ref> {
@@ -564,6 +597,11 @@ fn send(key: u32, flags: u64, text: &[u16]) {
 
 // ---------------------------------------------------------------- menu
 
+const TITLE: &str = "ع⇄A";
+const TITLE_WAITING: &str = "⚠️ ع⇄A";
+const READY: &str = "Ready: press fn + Space";
+const WAITING: &str = "⚠️ Not working yet: allow Accessibility…";
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[name = "HarfFlipMenu"]
@@ -584,6 +622,14 @@ define_class!(
         fn start_at_login(&self, item: &AnyObject) {
             toggle_autostart();
             check(item, autostart_file().is_some_and(|f| f.exists()));
+        }
+
+        #[unsafe(method(ready:))]
+        fn ready(&self, _: Option<&AnyObject>) {
+            unsafe {
+                let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+                alert(&app, "HarfFlip is ready", "Typed in the wrong language? Press fn + Space to flip it. Press again to flip it back.");
+            }
         }
 
         #[unsafe(method(permission:))]
@@ -608,7 +654,7 @@ unsafe fn add_menu() {
     let fit_title = -1.0f64;
     let status: Retained<AnyObject> = msg_send![&*bar, statusItemWithLength: fit_title];
     let button: Retained<AnyObject> = msg_send![&*status, button];
-    let _: () = msg_send![&*button, setTitle: &*NSString::from_str("ع⇄A")];
+    let _: () = msg_send![&*button, setTitle: &*NSString::from_str(TITLE_WAITING)];
     let _: () = msg_send![&*button, setToolTip: &*NSString::from_str("HarfFlip: fn + Space flips Arabic / English")];
 
     let menu: Retained<AnyObject> = msg_send![class!(NSMenu), new];
@@ -621,14 +667,15 @@ unsafe fn add_menu() {
         }
         item
     };
+    let working = add(WAITING, sel!(permission:), Some(&actions));
     add("Pause", sel!(pause:), Some(&actions));
     let login = add("Start at Login", sel!(startAtLogin:), Some(&actions));
     check(&login, autostart_file().is_some_and(|f| f.exists()));
     add("Accessibility Permission…", sel!(permission:), Some(&actions));
     add("Quit HarfFlip", sel!(terminate:), None);
     let _: () = msg_send![&*status, setMenu: &*menu];
-    // Needed for as long as the app runs, and nothing else holds on to them.
-    std::mem::forget((status, actions));
+    MENU.set(Some(Menu { button, status: working, actions, listening: false }));
+    std::mem::forget(status); // needed for as long as the app runs, and nothing else holds on to it
 }
 
 fn autostart_file() -> Option<PathBuf> {

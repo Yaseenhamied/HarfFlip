@@ -6,7 +6,8 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo build --release --locked --target $target
 done
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# Apple only accepts numbers here, so leave out -beta.
+version=$(sed -n 's/^version = "\([0-9.]*\).*"/\1/p' Cargo.toml | head -1)
 app=dist/HarfFlip.app
 rm -rf dist
 mkdir -p $app/Contents/MacOS $app/Contents/Resources dist/icon.iconset

@@ -20,29 +20,44 @@ jobs:
         with:
           name: HarfFlip-mac
           path: dist/HarfFlip-mac.zip
-  check:
+  check: # the very file people download
+    needs: package
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      APP: /Applications/HarfFlip.app
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --locked --release && cargo build --locked --example mac_check
+      - uses: actions/download-artifact@v4
+        with:
+          name: HarfFlip-mac
+          path: dist
+      - run: ditto -x -k dist/HarfFlip-mac.zip /Applications && codesign --verify --strict $APP
+      - run: cargo build --locked --example mac_check
       - name: Flipping logic
         run: target/debug/examples/mac_check
       - name: Typing into TextEdit
         if: success() || failure()
         run: | # three times, because apps freeze for a moment at random
           result=0
-          for pass in 1 2 3; do target/debug/examples/mac_check target/release/harfflip || result=1; done
+          for pass in 1 2 3; do target/debug/examples/mac_check $APP/Contents/MacOS/harfflip || result=1; done
           exit $result
-      - name: Screenshot
-        if: always()
-        run: sw_vers && screencapture -x screen.png
+      - name: First launch, before and after allowing Accessibility
+        if: success() || failure()
+        run: |
+          sw_vers; mkdir shots
+          open $APP; sleep 6; pgrep -x harfflip
+          screencapture -x shots/1-not-allowed.png
+          db="/Library/Application Support/com.apple.TCC/TCC.db"
+          sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServiceAccessibility', 'io.github.yaseenhamied.harfflip', 0, 2, 4, 1, 0)"
+          sleep 6; pgrep -x harfflip
+          screencapture -x shots/2-allowed.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screen-${{ matrix.os }}
-          path: screen.png
+          name: shots-${{ matrix.os }}
+          path: shots
