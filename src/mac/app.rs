@@ -417,7 +417,7 @@ fn replace_typed(before: &str, change: &Replacement) {
     // The last letters may still be on their way to the app, so ask again before believing that
     // autocorrect changed something.
     let mut erase = change.erase;
-    if let Some(field) = field::focused() {
+    if let Some(field) = field::focused(Duration::from_millis(400)) {
         for _ in 0..6 {
             let Some(screen) = field.before_cursor(before.encode_utf16().count() + 200) else { break };
             if screen.ends_with(before) {
@@ -443,7 +443,7 @@ fn replace_selection(history: &mut History, arabic: Layout, other: Layout, marke
     if in_terminal() {
         return None;
     }
-    let field = field::focused();
+    let field = field::focused(Duration::from_millis(1500));
     let seen = field.as_ref().and_then(|f| f.selected_text()).filter(|t| !t.is_empty());
     if seen.is_none() && !marked {
         return None;
@@ -455,7 +455,9 @@ fn replace_selection(history: &mut History, arabic: Layout, other: Layout, marke
             saved = Some(clipboard::save());
             let before = clipboard::version();
             press(KEY_C, COMMAND);
-            if !(0..80).any(|_| {
+            // A busy app can take a while. Giving up too early would leave its late copy on the
+            // clipboard.
+            if !(0..300).any(|_| {
                 sleep(Duration::from_millis(10));
                 clipboard::version() != before
             }) {

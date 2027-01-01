@@ -143,7 +143,7 @@ mod mac {
 
         fn screen(&self) -> String {
             for tries in 0..20 {
-                if let Some(text) = field::focused().and_then(|f| f.before_cursor(10_000)) {
+                if let Some(text) = field::focused(Duration::ZERO).and_then(|f| f.before_cursor(10_000)) {
                     if tries > 0 {
                         println!("     TextEdit could be read only after {tries} more tries");
                     }
@@ -181,6 +181,7 @@ mod mac {
 
             self.start(us);
             keys("lnpfh", us);
+            wait(300);
             self.same("typed in the wrong language", self.screen(), "lnpfh".into());
             tap(49, GLOBE);
             wait(700);
@@ -217,6 +218,7 @@ mod mac {
             for key in ["a", "Q", "b", "E"] {
                 keys(key, us);
             }
+            wait(300);
             self.same("vowel marks typed", self.screen(), marks);
             tap(49, GLOBE);
             wait(700);
@@ -229,7 +231,7 @@ mod mac {
             tap(0, COMMAND);
             wait(200);
             tap(49, GLOBE);
-            wait(1500);
+            wait(3000); // long enough for a busy moment
             tap(125, COMMAND); // to the end of the text
             wait(200);
             self.same("selected text", self.screen(), "مرحبا السلام".into());
@@ -240,6 +242,7 @@ mod mac {
             wait(700);
             self.same("nothing to flip", self.screen(), String::new());
             keys("a b", us);
+            wait(300);
             self.same("Space alone still works", self.screen().to_lowercase(), "a b".into());
 
             let _ = app.kill();

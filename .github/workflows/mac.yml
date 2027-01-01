@@ -34,7 +34,10 @@ jobs:
         run: target/debug/examples/mac_check
       - name: Typing into TextEdit
         if: success() || failure()
-        run: target/debug/examples/mac_check target/release/harfflip
+        run: | # three times, because apps freeze for a moment at random
+          result=0
+          for pass in 1 2 3; do target/debug/examples/mac_check target/release/harfflip || result=1; done
+          exit $result
       - name: Screenshot
         if: always()
         run: sw_vers && screencapture -x screen.png

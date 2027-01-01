@@ -2,7 +2,7 @@
 //! this, some (mostly browsers) answer nothing, so every caller needs a way to do without.
 use objc2::{class, msg_send, runtime::AnyObject};
 use objc2_foundation::NSString;
-use std::{ffi::c_void, ptr::null};
+use std::{ffi::c_void, ptr::null, thread::sleep, time::{Duration, Instant}};
 
 type Ref = *const c_void;
 
@@ -13,6 +13,8 @@ struct Range {
     len: isize,
 }
 const RANGE: u32 = 4;
+/// The app didn't answer in time, usually because it is busy.
+const CANNOT_COMPLETE: i32 = -25204;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
@@ -61,7 +63,9 @@ pub fn ask_permission() {
 
 pub struct Field(Owned);
 
-pub fn focused() -> Option<Field> {
+/// An app that is frozen for a moment gets up to `patience` to answer.
+pub fn focused(patience: Duration) -> Option<Field> {
+    let give_up = Instant::now() + patience;
     unsafe {
         let system = AXUIElementCreateSystemWide();
         if system.is_null() {
@@ -71,16 +75,25 @@ pub fn focused() -> Option<Field> {
         // On the system-wide element this covers every later question too. Never wait long on a
         // frozen app.
         AXUIElementSetMessagingTimeout(system.0 .0, 0.3);
-        system.get("AXFocusedUIElement").map(Field)
+        loop {
+            match system.ask("AXFocusedUIElement") {
+                Err(CANNOT_COMPLETE) if Instant::now() < give_up => sleep(Duration::from_millis(50)),
+                answer => return answer.ok().map(Field),
+            }
+        }
     }
 }
 
 impl Field {
-    fn get(&self, name: &str) -> Option<Owned> {
+    fn ask(&self, name: &str) -> Result<Owned, i32> {
         let name = NSString::from_str(name);
         let mut value = null();
         let error = unsafe { AXUIElementCopyAttributeValue(self.0 .0, &*name as *const _ as Ref, &mut value) };
-        (error == 0 && !value.is_null()).then(|| Owned(value))
+        if error == 0 && !value.is_null() { Ok(Owned(value)) } else { Err(error) }
+    }
+
+    fn get(&self, name: &str) -> Option<Owned> {
+        self.ask(name).ok()
     }
 
     fn selection(&self) -> Option<Range> {
