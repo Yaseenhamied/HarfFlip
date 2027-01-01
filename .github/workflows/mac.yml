@@ -26,6 +26,7 @@ jobs:
       - name: Flipping logic
         run: target/debug/examples/mac_check
       - name: Typing into TextEdit
+        if: success() || failure()
         run: target/debug/examples/mac_check target/debug/harfflip
       - name: Screenshot
         if: always()

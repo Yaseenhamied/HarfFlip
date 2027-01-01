@@ -126,10 +126,13 @@ mod mac {
                 if name == "Arabic-QWERTY" {
                     continue; // arranged by sound, so the words below are different there
                 }
-                self.same(&format!("{name}: typed"), type_text("lvpfh", us).flip(ar).text, "مرحبا".into());
-                self.same(&format!("{name}: selected"), convert("lvpfh\nhgsghl 12", us, ar), "مرحبا\nالسلام 12".into());
-                self.same(&format!("{name}: back"), convert("مرحبا", ar, us), "lvpfh".into());
-                self.same(&format!("{name}: automatic capital"), convert("Lvpfh", us, ar), "مرحبا".into());
+                // Apple's own Arabic keyboard has RA on N. The PC one has it on V, like Windows.
+                let marhaba = if name == "Arabic" { "lnpfh" } else { "lvpfh" };
+                let capital = marhaba.replacen('l', "L", 1);
+                self.same(&format!("{name}: typed"), type_text(marhaba, us).flip(ar).text, "مرحبا".into());
+                self.same(&format!("{name}: selected"), convert(&format!("{marhaba}\nhgsghl 12"), us, ar), "مرحبا\nالسلام ١٢".into());
+                self.same(&format!("{name}: back"), convert("مرحبا", ar, us), marhaba.into());
+                self.same(&format!("{name}: automatic capital"), convert(&capital, us, ar), "مرحبا".into());
                 for text in ["about", "trouble", "light", "thought", "high", "eight", "it is high, ok?"] {
                     self.same(&format!("{name}: selected {text:?} there and back"), convert(&convert(text, us, ar), ar, us), text.into());
                 }
@@ -168,15 +171,15 @@ mod mac {
             self.same("app is running", app.try_wait().unwrap().is_none(), true);
 
             self.start(us);
-            keys("lvpfh", us);
-            self.same("typed in the wrong language", self.screen(), "lvpfh".into());
+            keys("lnpfh", us);
+            self.same("typed in the wrong language", self.screen(), "lnpfh".into());
             tap(49, GLOBE);
             wait(700);
             self.same("fn+Space", self.screen(), "مرحبا".into());
             self.same("keyboard is now Arabic", layout::current() == ar, true);
             tap(49, GLOBE);
             wait(700);
-            self.same("fn+Space again", self.screen(), "lvpfh".into());
+            self.same("fn+Space again", self.screen(), "lnpfh".into());
             self.same("keyboard is now English", layout::current() == us, true);
             tap(49, BACKUP);
             wait(700);
@@ -211,7 +214,7 @@ mod mac {
 
             self.start(us);
             clipboard::set(&clipboard::as_contents("keep me"));
-            keys("lvpfh hgsghl", us);
+            keys("lnpfh hgsghl", us);
             tap(123, 0); // Left: the app no longer knows what is before the cursor
             tap(0, COMMAND);
             wait(200);
