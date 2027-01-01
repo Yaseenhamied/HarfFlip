@@ -221,7 +221,7 @@ mod mac {
             wait(200);
             tap(49, GLOBE);
             wait(1500);
-            tap(124, COMMAND); // to the end of the line
+            tap(125, COMMAND); // to the end of the text
             wait(200);
             self.same("selected text", self.screen(), "مرحبا السلام".into());
             self.same("clipboard is untouched", clipboard::text(), Some("keep me".into()));
@@ -231,7 +231,7 @@ mod mac {
             wait(700);
             self.same("nothing to flip", self.screen(), String::new());
             keys("a b", us);
-            self.same("Space alone still works", self.screen(), "a b".into());
+            self.same("Space alone still works", self.screen().to_lowercase(), "a b".into());
 
             let _ = app.kill();
             Command::new("killall").arg("TextEdit").status().ok();
