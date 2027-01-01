@@ -4,7 +4,7 @@
 
 **Goal:** same behaviour as on Windows. The shortcut flips what was just typed, or the selected text, then switches the keyboard language. Pressing again flips typed text back.
 
-**Shortcut:** Globe (fn) + Space. Control + Option + Command + Space does the same, for keyboards without a Globe key. Known clash: Wispr Flow uses Globe + Space.
+**Shortcut:** fn + Space. Every MacBook has the fn key, bottom left; newer ones also print 🌐 on it. Control + Option + Command + Space does the same, for keyboards without fn (most not made by Apple). Known clash: Wispr Flow uses fn + Space.
 
 **Not now:** a shortcut picker, a paid Apple certificate, the App Store, automatic updates.
 

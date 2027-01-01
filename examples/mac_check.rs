@@ -172,11 +172,11 @@ mod mac {
             self.same("typed in the wrong language", self.screen(), "lvpfh".into());
             tap(49, GLOBE);
             wait(700);
-            self.same("Globe+Space", self.screen(), "مرحبا".into());
+            self.same("fn+Space", self.screen(), "مرحبا".into());
             self.same("keyboard is now Arabic", layout::current() == ar, true);
             tap(49, GLOBE);
             wait(700);
-            self.same("Globe+Space again", self.screen(), "lvpfh".into());
+            self.same("fn+Space again", self.screen(), "lvpfh".into());
             self.same("keyboard is now English", layout::current() == us, true);
             tap(49, BACKUP);
             wait(700);

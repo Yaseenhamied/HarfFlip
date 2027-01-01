@@ -1,5 +1,5 @@
 //! HarfFlip: one shortcut flips what you just typed between Arabic and English.
-//! Win+Space on Windows, Globe+Space on a Mac.
+//! Win+Space on Windows, fn+Space on a Mac.
 #![windows_subsystem = "windows"]
 
 #[cfg_attr(windows, path = "windows/app.rs")]

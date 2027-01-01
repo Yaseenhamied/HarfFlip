@@ -104,7 +104,7 @@ struct State {
     last_arabic: Layout,
     last_other: Layout,
     space_taken: bool,
-    /// Letting go of Globe may make macOS switch language as if it was pressed alone. Then
+    /// Letting go of fn (🌐 on newer Macs) may make macOS switch language as if it was pressed alone. Then
     /// `SHOULD_BE` has the language to go back to.
     after_globe: bool,
     after_dead_key: bool,
@@ -276,7 +276,7 @@ unsafe fn on_key(s: &mut State, event: Ref, down: bool) -> bool {
             return true;
         }
         let globe = on(GLOBE) && !(shift || control || option || command);
-        // For keyboards without a Globe key.
+        // For keyboards without an fn key, such as most not made by Apple.
         let backup = control && option && command && !shift;
         if globe || backup {
             s.space_taken = true;
@@ -600,7 +600,7 @@ unsafe fn add_menu() {
     let status: Retained<AnyObject> = msg_send![&*bar, statusItemWithLength: fit_title];
     let button: Retained<AnyObject> = msg_send![&*status, button];
     let _: () = msg_send![&*button, setTitle: &*NSString::from_str("ع⇄A")];
-    let _: () = msg_send![&*button, setToolTip: &*NSString::from_str("HarfFlip: Globe+Space flips Arabic / English")];
+    let _: () = msg_send![&*button, setToolTip: &*NSString::from_str("HarfFlip: fn + Space flips Arabic / English")];
 
     let menu: Retained<AnyObject> = msg_send![class!(NSMenu), new];
     let actions: Retained<Actions> = msg_send![Actions::class(), new];
