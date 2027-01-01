@@ -142,7 +142,16 @@ mod mac {
         }
 
         fn screen(&self) -> String {
-            field::focused().and_then(|f| f.before_cursor(10_000)).unwrap_or_else(|| "(can't read the text field)".into())
+            for tries in 0..20 {
+                if let Some(text) = field::focused().and_then(|f| f.before_cursor(10_000)) {
+                    if tries > 0 {
+                        println!("     TextEdit could be read only after {tries} more tries");
+                    }
+                    return text;
+                }
+                wait(200);
+            }
+            "(can't read the text field)".into()
         }
 
         fn start(&self, layout: Layout) {
