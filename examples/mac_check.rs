@@ -211,7 +211,10 @@ mod mac {
             println!("     on screen: {:?}", self.screen());
             tap(49, GLOBE);
             wait(900);
-            self.same("autocorrected words", self.screen(), type_text("teh cat ", us).flip(ar).text);
+            // macOS may then correct our nonsense Arabic as well, so only compare the length.
+            let want = type_text("teh cat ", us).flip(ar).text;
+            self.same("autocorrected words", self.screen().chars().count(), want.chars().count());
+            self.same("autocorrected words are Arabic", mostly_arabic(&self.screen()), Some(true));
 
             self.start(ar);
             let marks = type_text("aQbE", us).flip(ar).text; // letters with vowel marks
@@ -231,11 +234,29 @@ mod mac {
             tap(0, COMMAND);
             wait(200);
             tap(49, GLOBE);
-            wait(3000); // long enough for a busy moment
+            // TextEdit sometimes freezes for seconds here. The keyboard switches last.
+            for _ in 0..40 {
+                wait(200);
+                if layout::current() == ar {
+                    break;
+                }
+            }
             tap(125, COMMAND); // to the end of the text
-            wait(200);
+            wait(300);
             self.same("selected text", self.screen(), "مرحبا السلام".into());
             self.same("clipboard is untouched", clipboard::text(), Some("keep me".into()));
+
+            self.start(us);
+            keys("lnpfh", us);
+            tap(123, 0);
+            tap(0, COMMAND);
+            wait(200);
+            tap(49, GLOBE);
+            tap(125, COMMAND); // the user moves on straight away
+            wait(5000);
+            let text = self.screen().to_lowercase();
+            self.same("moving on never mixes the texts", text == "lnpfh" || text == "مرحبا", true);
+            self.same("clipboard is still untouched", clipboard::text(), Some("keep me".into()));
 
             self.start(us);
             tap(49, GLOBE);

@@ -8,7 +8,7 @@ use std::{
     ffi::c_void,
     path::PathBuf,
     ptr::{null, null_mut},
-    sync::{atomic::{AtomicIsize, Ordering}, mpsc, OnceLock},
+    sync::{atomic::{AtomicIsize, AtomicUsize, Ordering}, mpsc, OnceLock},
     thread::{sleep, spawn},
     time::Duration,
 };
@@ -130,9 +130,12 @@ thread_local!(static STATE: RefCell<State> = RefCell::default());
 enum Job {
     Typed { before: String, from: Layout, change: Replacement, target: Layout },
     /// `marked`: it looked like the user selected something.
-    Selection { arabic: Layout, other: Layout, marked: bool },
+    Selection { arabic: Layout, other: Layout, marked: bool, touched: usize },
 }
 static SHOULD_BE: AtomicIsize = AtomicIsize::new(0);
+/// Counts real key presses and clicks. If it moves while we wait for a slow app, the selection may
+/// have moved too.
+static TOUCHED: AtomicUsize = AtomicUsize::new(0);
 static WORKER: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
 
 pub fn main() {
@@ -289,6 +292,7 @@ unsafe fn on_key(s: &mut State, event: Ref, down: bool) -> bool {
         }
     }
 
+    TOUCHED.fetch_add(1, Ordering::Relaxed);
     let moves = MOVES.contains(&code);
     if !(command && KEEPS_SELECTION.contains(&code)) {
         s.set_selected(app, (command && code == KEY_A) || (shift && moves));
@@ -334,6 +338,7 @@ extern "C" fn on_mouse_event(_: Ref, kind: u32, event: Ref, _: *mut c_void) -> R
         let Ok(mut s) = s.try_borrow_mut() else { return };
         let at = CGEventGetLocation(event);
         if kind != LEFT_UP {
+            TOUCHED.fetch_add(1, Ordering::Relaxed);
             s.typed.clear();
             s.pressed_at = (kind == LEFT_DOWN).then_some(at);
         } else if let Some(from) = s.pressed_at.take() {
@@ -374,7 +379,8 @@ fn flip(s: &mut State, app: i32, current: Layout) -> Option<Layout> {
         if layout::is_arabic(current) { s.last_arabic = current } else { s.last_other = current }
         let marked = s.selected_in.contains(&app);
         s.set_selected(app, false);
-        let _ = worker.send(Job::Selection { arabic: pick_layout(s, true)?, other: pick_layout(s, false)?, marked });
+        let (arabic, other) = (pick_layout(s, true)?, pick_layout(s, false)?);
+        let _ = worker.send(Job::Selection { arabic, other, marked, touched: TOUCHED.load(Ordering::Relaxed) });
         return None;
     }
     let from = s.typed.layout;
@@ -404,8 +410,8 @@ fn work(jobs: mpsc::Receiver<Job>) {
                 switch_to(target);
                 history.remember((before, from), (change.text, target));
             }
-            Job::Selection { arabic, other, marked } => {
-                if let Some(target) = replace_selection(&mut history, arabic, other, marked) {
+            Job::Selection { arabic, other, marked, touched } => {
+                if let Some(target) = replace_selection(&mut history, arabic, other, marked, touched) {
                     switch_to(target);
                 }
             }
@@ -439,7 +445,7 @@ fn replace_typed(before: &str, change: &Replacement) {
 }
 
 /// Returns the layout the text is now in, or None if there was nothing to flip.
-fn replace_selection(history: &mut History, arabic: Layout, other: Layout, marked: bool) -> Option<Layout> {
+fn replace_selection(history: &mut History, arabic: Layout, other: Layout, marked: bool, touched: usize) -> Option<Layout> {
     if in_terminal() {
         return None;
     }
@@ -470,7 +476,8 @@ fn replace_selection(history: &mut History, arabic: Layout, other: Layout, marke
 
     // Selecting a whole paragraph often takes its line break along.
     let body = text.trim_end_matches(['\r', '\n']);
-    let flipped = convert::mostly_arabic(body).map(|is_arabic| {
+    let untouched = TOUCHED.load(Ordering::Relaxed) == touched;
+    let flipped = convert::mostly_arabic(body).filter(|_| untouched).map(|is_arabic| {
         let (from, to) = if is_arabic { (arabic, other) } else { (other, arabic) };
         let (flipped, to) = history.recall(body).unwrap_or_else(|| {
             let flipped = convert::convert(body, from, to);
